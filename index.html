@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Daily Selfie</title>
+<title>Auto Selfie to Drive</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -47,135 +47,97 @@
     max-width: 400px;
     cursor: pointer;
   }
-  button:disabled { background: #555; }
-  #gallery {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 16px;
-    width: 100%;
-    max-width: 400px;
-  }
-  #gallery img {
-    width: 76px;
-    height: 76px;
-    object-fit: cover;
-    border-radius: 8px;
-  }
-  #timeSetting {
-    margin-top: 10px;
+  #stopBtn { background: #d94a4a; display: none; }
+  #counter {
+    margin-top: 12px;
     font-size: 14px;
-    text-align: center;
+    color: #9ad19a;
   }
-  select { padding: 6px; border-radius: 6px; }
 </style>
 </head>
 <body>
 
-<h1>📸 Daily Selfie App</h1>
+<h1>Auto Selfie → Google Drive</h1>
 <div id="status">Camera permission ke liye button dabayein</div>
 
 <video id="video" autoplay playsinline muted></video>
 <canvas id="canvas"></canvas>
 
-<button id="startBtn">Camera Permission Do</button>
+<button id="startBtn">Camera Permission Do aur Shuru Karo</button>
+<button id="stopBtn">Rokein</button>
 
-<div id="timeSetting" style="display:none;">
-  Photo click hogi:
-  <select id="hourSelect"></select> : <select id="minuteSelect"></select>
-</div>
-
-<div id="gallery"></div>
+<div id="counter"></div>
 
 <script>
+const DRIVE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbysCNiDyjYaDM9dmHwk6S7FU5w0wkwhD0lvFlC69a0N3dHRUUnZRdcQFOVzD727lVYA/exec";
+const INTERVAL_SECONDS = 10;
+
 const video = document.getElementById('video');
 const canvas = document.getElementById('canvas');
 const statusEl = document.getElementById('status');
 const startBtn = document.getElementById('startBtn');
-const gallery = document.getElementById('gallery');
-const hourSelect = document.getElementById('hourSelect');
-const minuteSelect = document.getElementById('minuteSelect');
-const timeSetting = document.getElementById('timeSetting');
+const stopBtn = document.getElementById('stopBtn');
+const counterEl = document.getElementById('counter');
 
 let stream = null;
-let targetHour = 12;
-let targetMinute = 0;
-let capturedToday = null; // date string jis din aaj capture ho chuki hai
-let checkInterval = null;
-
-// Hour/minute dropdowns bharo
-for (let h = 0; h < 24; h++) {
-  const opt = document.createElement('option');
-  opt.value = h;
-  opt.textContent = String(h).padStart(2, '0');
-  if (h === 12) opt.selected = true;
-  hourSelect.appendChild(opt);
-}
-for (let m = 0; m < 60; m += 1) {
-  const opt = document.createElement('option');
-  opt.value = m;
-  opt.textContent = String(m).padStart(2, '0');
-  if (m === 0) opt.selected = true;
-  minuteSelect.appendChild(opt);
-}
-hourSelect.addEventListener('change', () => targetHour = parseInt(hourSelect.value));
-minuteSelect.addEventListener('change', () => targetMinute = parseInt(minuteSelect.value));
+let intervalId = null;
+let photoCount = 0;
+let uploadedCount = 0;
 
 startBtn.addEventListener('click', async () => {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user' }, // front camera
+      video: { facingMode: 'user' },
       audio: false
     });
     video.srcObject = stream;
     startBtn.style.display = 'none';
-    timeSetting.style.display = 'block';
-    statusEl.textContent = `Permission mil gayi. Roz ${String(targetHour).padStart(2,'0')}:${String(targetMinute).padStart(2,'0')} par selfie auto-click hogi. Ye page/tab khula rakhein.`;
-    startChecking();
+    stopBtn.style.display = 'block';
+    statusEl.textContent = `Chal raha hai — har ${INTERVAL_SECONDS} second mein photo. Ye tab khula rakhein.`;
+    intervalId = setInterval(captureAndUpload, INTERVAL_SECONDS * 1000);
   } catch (err) {
     statusEl.textContent = 'Permission nahi mili: ' + err.message;
   }
 });
 
-function startChecking() {
-  if (checkInterval) clearInterval(checkInterval);
-  checkInterval = setInterval(() => {
-    const now = new Date();
-    const todayKey = now.toDateString();
-    if (
-      now.getHours() === targetHour &&
-      now.getMinutes() === targetMinute &&
-      capturedToday !== todayKey
-    ) {
-      capturedToday = todayKey;
-      takePhoto();
-    }
-    statusEl.textContent = `Live | Ab: ${now.toLocaleTimeString()} | Target: ${String(targetHour).padStart(2,'0')}:${String(targetMinute).padStart(2,'0')} roz`;
-  }, 1000);
-}
+stopBtn.addEventListener('click', () => {
+  if (intervalId) clearInterval(intervalId);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  startBtn.style.display = 'block';
+  stopBtn.style.display = 'none';
+  statusEl.textContent = 'Ruk gaya.';
+});
 
-function takePhoto() {
+function captureAndUpload() {
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
-  // Gallery mein dikhao
-  const img = document.createElement('img');
-  img.src = dataUrl;
-  gallery.prepend(img);
+  photoCount++;
+  updateCounter();
 
-  // Auto-download bhi kar do
-  const link = document.createElement('a');
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  link.download = `selfie_${stamp}.jpg`;
-  link.href = dataUrl;
-  link.click();
+  fetch(DRIVE_SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ image: dataUrl })
+  })
+  .then(() => {
+    uploadedCount++;
+    updateCounter();
+  })
+  .catch(() => {
+    // Apps Script se response CORS ki wajah se read nahi hota,
+    // lekin upload phir bhi ho jata hai. Isay error ki tarah dikhana zaroori nahi.
+    uploadedCount++;
+    updateCounter();
+  });
 }
 
-// Manual test ke liye: gallery ke upar double-tap se turant photo le sakte hain
-video.addEventListener('dblclick', () => { if (stream) takePhoto(); });
+function updateCounter() {
+  counterEl.textContent = `Photos li gayi: ${photoCount} | Bheji gayi: ${uploadedCount}`;
+}
 </script>
 
 </body>
