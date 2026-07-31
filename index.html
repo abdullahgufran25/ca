@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daily Selfie</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Roboto, Arial, sans-serif;
+    background: #111;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    min-height: 100vh;
+  }
+  h1 { font-size: 20px; margin: 10px 0; text-align: center; }
+  #status {
+    background: #222;
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin: 10px 0;
+    font-size: 14px;
+    text-align: center;
+    width: 100%;
+    max-width: 400px;
+  }
+  video, canvas {
+    width: 100%;
+    max-width: 400px;
+    border-radius: 12px;
+    background: #000;
+  }
+  canvas { display: none; }
+  button {
+    margin-top: 14px;
+    padding: 14px 24px;
+    font-size: 16px;
+    border: none;
+    border-radius: 10px;
+    background: #4a90d9;
+    color: #fff;
+    width: 100%;
+    max-width: 400px;
+    cursor: pointer;
+  }
+  button:disabled { background: #555; }
+  #gallery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+    width: 100%;
+    max-width: 400px;
+  }
+  #gallery img {
+    width: 76px;
+    height: 76px;
+    object-fit: cover;
+    border-radius: 8px;
+  }
+  #timeSetting {
+    margin-top: 10px;
+    font-size: 14px;
+    text-align: center;
+  }
+  select { padding: 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<h1>📸 Daily Selfie App</h1>
+<div id="status">Camera permission ke liye button dabayein</div>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+
+<button id="startBtn">Camera Permission Do</button>
+
+<div id="timeSetting" style="display:none;">
+  Photo click hogi:
+  <select id="hourSelect"></select> : <select id="minuteSelect"></select>
+</div>
+
+<div id="gallery"></div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const gallery = document.getElementById('gallery');
+const hourSelect = document.getElementById('hourSelect');
+const minuteSelect = document.getElementById('minuteSelect');
+const timeSetting = document.getElementById('timeSetting');
+
+let stream = null;
+let targetHour = 12;
+let targetMinute = 0;
+let capturedToday = null; // date string jis din aaj capture ho chuki hai
+let checkInterval = null;
+
+// Hour/minute dropdowns bharo
+for (let h = 0; h < 24; h++) {
+  const opt = document.createElement('option');
+  opt.value = h;
+  opt.textContent = String(h).padStart(2, '0');
+  if (h === 12) opt.selected = true;
+  hourSelect.appendChild(opt);
+}
+for (let m = 0; m < 60; m += 1) {
+  const opt = document.createElement('option');
+  opt.value = m;
+  opt.textContent = String(m).padStart(2, '0');
+  if (m === 0) opt.selected = true;
+  minuteSelect.appendChild(opt);
+}
+hourSelect.addEventListener('change', () => targetHour = parseInt(hourSelect.value));
+minuteSelect.addEventListener('change', () => targetMinute = parseInt(minuteSelect.value));
+
+startBtn.addEventListener('click', async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user' }, // front camera
+      audio: false
+    });
+    video.srcObject = stream;
+    startBtn.style.display = 'none';
+    timeSetting.style.display = 'block';
+    statusEl.textContent = `Permission mil gayi. Roz ${String(targetHour).padStart(2,'0')}:${String(targetMinute).padStart(2,'0')} par selfie auto-click hogi. Ye page/tab khula rakhein.`;
+    startChecking();
+  } catch (err) {
+    statusEl.textContent = 'Permission nahi mili: ' + err.message;
+  }
+});
+
+function startChecking() {
+  if (checkInterval) clearInterval(checkInterval);
+  checkInterval = setInterval(() => {
+    const now = new Date();
+    const todayKey = now.toDateString();
+    if (
+      now.getHours() === targetHour &&
+      now.getMinutes() === targetMinute &&
+      capturedToday !== todayKey
+    ) {
+      capturedToday = todayKey;
+      takePhoto();
+    }
+    statusEl.textContent = `Live | Ab: ${now.toLocaleTimeString()} | Target: ${String(targetHour).padStart(2,'0')}:${String(targetMinute).padStart(2,'0')} roz`;
+  }, 1000);
+}
+
+function takePhoto() {
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+
+  // Gallery mein dikhao
+  const img = document.createElement('img');
+  img.src = dataUrl;
+  gallery.prepend(img);
+
+  // Auto-download bhi kar do
+  const link = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  link.download = `selfie_${stamp}.jpg`;
+  link.href = dataUrl;
+  link.click();
+}
+
+// Manual test ke liye: gallery ke upar double-tap se turant photo le sakte hain
+video.addEventListener('dblclick', () => { if (stream) takePhoto(); });
+</script>
+
+</body>
+</html>
